@@ -14,15 +14,15 @@ def start_universal_bypass():
                 address = ""
                 for line in output.split('\n'):
                     if "/dev/bus/usb/" in line:
-                        address = line.strip()
+                        address = line.strip().strip('",[] ')
                         break
                 
                 if address:
                     print(f"\n[!] Found: {address}")
                     print("[*] REQUESTING PERMISSION... ACCEPT THE POPUP!")
                     
-                    # -e flag executes the script immediately upon permission grant
-                    cmd = f"termux-usb -r {address} -e 'export TERMUX_USB_FD=$1; python3 mtk_main.py {' '.join(sys.argv[1:])}'"
+                    # -e flag must come BEFORE the device address
+                    cmd = f'termux-usb -r -e \'export TERMUX_USB_FD=$1; python3 mtk_main.py {" ".join(sys.argv[1:])}\' "{address}"'
                     os.system(cmd)
                     return 
                     
