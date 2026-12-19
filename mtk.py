@@ -24,12 +24,10 @@ def start_universal_bypass():
                 if address:
                     print(f"\n[!] Found: {address}")
                     print("[*] REQUESTING PERMISSION... ACCEPT THE POPUP!")
-
-                    # Fixed order: device address is last, after -e '<command>'
-                    inner = f'export TERMUX_USB_FD="$1"; python3 mtk_main.py "$1" {forwarded_args}'
+                    inner = f'export TERMUX_USB_FD="$1"; python3 mtk_cli.py "$1" {forwarded_args}'
                     cmd = f"termux-usb -r -e {shlex.quote(inner)} {shlex.quote(address)}"
-                    rc = os.system(cmd)
-                    sys.exit(rc)
+                    proc = subprocess.run(["termux-usb", "-r", "-e", inner, address])
+                    sys.exit(proc.returncode)
         except KeyboardInterrupt:
             sys.exit(0)
         except Exception:
