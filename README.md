@@ -75,26 +75,13 @@ python3 mtk_cli.py daa seccfg unlock
 ​python3 mtk_cli.py e userdata
 ```
 # ​Flags that can be used in command and help to make work easy
-​There are two types of flags that can be used; both have different formats to be used in:
-​
-# First type:
 
-​**Format:** python3 mtk.py [command] --[flag]
+​**Format To Use Them:** python3 mtk.py [command] --[flag]
 
 1. ​--force: Bypasses signature or size mismatches to force a flash.
 
 2. ​--reset: Commands the device to reboot normally once the process is complete.
 
 3. ​--skip [partition]: Tells the script to ignore a specific partition during a bulk read/write.
-
-# Second type:
-
-**​Format:** python3 mtk.py --[flag] [command]
-
-​1. --stage2: Forces the SLA/DAA bypass payload for newer, secured MediaTek chipsets.
-
-2. ​--debugmode: Provides a full log of the connection process to find where it is failing.
-
-THESE ARE ONLY THE MOST USED FLAGS IN BOOTH TYPES, I CAN'T ADD ALL OF THEM, IF I DID THE REPOSITORY WILL BE 200 TO 300 LINS LONG AND IMPOSSIBLE TO READ
 
 ​For suggestions and bug reports contact mubarakpa427@gmail.com. Thank you.
