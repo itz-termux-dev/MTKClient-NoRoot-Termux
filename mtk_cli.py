@@ -55,8 +55,13 @@ def add_connection_group(parser):
     g = parser.add_argument_group("Connection & Interface")
     g.add_argument("--vid", type=str)
     g.add_argument("--pid", type=str)
-    g.add_argument("--serialport", nargs="?", const="DETECT", default=None,
-                   help="Use serial port (can be DETECT)")
+    g.add_argument(
+        "--serialport",
+        nargs="?",
+        const="DETECT",
+        default=None,
+        help="Use serial port (can be DETECT)",
+    )
     g.add_argument("--noreconnect", action="store_true")
     g.add_argument("--stock", action="store_true", help="use stock da")
     g.add_argument("--uartloglevel", help="Set uart log level (0=Trace, 2=Normal)")
@@ -64,8 +69,12 @@ def add_connection_group(parser):
     g.add_argument("--loglevel", help="Set log level (0=Trace, 2=Normal)")
     g.add_argument("--write_preloader_to_file", action="store_true", help="Dump preloader to file")
     g.add_argument("--generatekeys", action="store_true", help="Derive HW keys")
-    g.add_argument("--iot", help="Use special mode for iot MT6261/2301", action="store_true",
-                   default=False)
+    g.add_argument(
+        "--iot",
+        help="Use special mode for iot MT6261/2301",
+        action="store_true",
+        default=False,
+    )
     g.add_argument("--socid", action="store_true", help="Read Soc ID")
 
 
@@ -121,6 +130,16 @@ def create_base_parser():
     return parser
 
 
+class HelpfulArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        if "invalid choice:" in message:
+            sys.stderr.write(
+                "[!] Invalid command. Use 'python3 mtk_cli.py --help' for available commands and usage.\n"
+            )
+            sys.exit(2)
+        super().error(message)
+
+
 # ================== Helper for common flash commands ==================
 
 def add_common_flash_cmd(subparsers, name, title, parent_parser):
@@ -131,15 +150,24 @@ def add_common_flash_cmd(subparsers, name, title, parent_parser):
     )
 
 
-def main():
-    # Optional FD handoff when launched under termux-usb -e
-    if len(sys.argv) > 1 and sys.argv[1].isdigit() and os.path.exists(f"/proc/self/fd/{sys.argv[1]}"):
-        os.environ["TERMUX_USB_FD"] = sys.argv[1]
-        sys.argv = [sys.argv[0]] + sys.argv[2:]
+def consume_usb_fd_arg(argv):
+    env_fd = os.environ.get("TERMUX_USB_FD", "").strip()
+    if env_fd.isdigit():
+        os.environ["TERMUX_USB_FD"] = env_fd
+    if len(argv) >= 2 and argv[0] == "--usb-fd" and argv[1].isdigit():
+        os.environ["TERMUX_USB_FD"] = argv[1]
+        return argv[2:]
+    if argv and argv[0].isdigit() and os.path.exists(f"/proc/self/fd/{argv[0]}"):
+        if len(argv) == 1 or (len(argv) > 1 and (argv[1] in CMDS_HELP or argv[1].startswith("-"))):
+            os.environ["TERMUX_USB_FD"] = argv[0]
+            return argv[1:]
+    return argv
 
+
+def build_parser():
     base = create_base_parser()
 
-    parser = argparse.ArgumentParser(
+    parser = HelpfulArgumentParser(
         description=INFO,
         parents=[base],
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -158,18 +186,25 @@ def main():
             subparsers, cmd, CMDS_HELP.get(cmd, cmd), base
         )
 
+    # Read partition(s)
     cmd_parsers["r"].add_argument("partitionname", help="Partitions (comma sep)")
     cmd_parsers["r"].add_argument("filename", help="Output files (comma sep)")
     cmd_parsers["r"].add_argument("--offset", help="Offset to read from")
     cmd_parsers["r"].add_argument("--length", help="Length to read")
 
+    # Write partition(s)
     cmd_parsers["w"].add_argument("partitionname", help="Partitions (comma sep)")
     cmd_parsers["w"].add_argument("filename", help="Input files (comma sep)")
-    cmd_parsers["w"].add_argument("--gpt_file", help="Use a gpt file instead of trying to read gpt from flash")
+    cmd_parsers["w"].add_argument(
+        "--gpt_file",
+        help="Use a gpt file instead of trying to read gpt from flash",
+    )
 
+    # Directory based
     for cmd in ["rl", "gpt", "wl"]:
         cmd_parsers[cmd].add_argument("directory", help="Directory path")
 
+    # Full flash image
     for cmd in ["rf", "wf"]:
         cmd_parsers[cmd].add_argument("filename", help="Flash image file")
         cmd_parsers[cmd].add_argument("--offset", help="Byte offset")
@@ -181,21 +216,26 @@ def main():
             default=False,
         )
 
+    # Sector based
     for cmd in ["rs", "ess"]:
         cmd_parsers[cmd].add_argument("startsector", help="Start sector")
         cmd_parsers[cmd].add_argument("sectors", help="Sector count")
 
+    # Offset based
     for cmd in ["ro", "wo"]:
         cmd_parsers[cmd].add_argument("offset", help="Byte offset")
         cmd_parsers[cmd].add_argument("length", help="Length")
         cmd_parsers[cmd].add_argument("filename", help="File")
 
+    # Erase
     cmd_parsers["e"].add_argument("partitionname", help="Partition to erase")
     cmd_parsers["es"].add_argument("partitionname", help="Partition to erase")
     cmd_parsers["es"].add_argument("sectors", help="Sectors count")
 
+    # Footer
     cmd_parsers["footer"].add_argument("filename", help="Filename to store footer")
 
+    # Other commands
     cmd_fs = subparsers.add_parser("fs", help="Mount as FUSE filesystem")
     cmd_fs.add_argument("mountpoint")
     cmd_fs.add_argument("--rw", action="store_true")
@@ -243,6 +283,7 @@ def main():
     plstage.add_argument("--pl", help="pl stage filename (optional)")
     plstage.add_argument("--metamode", type=str, help="metamode to use [off,usb,uart]")
 
+    # DA subcommands
     p_da = subparsers.add_parser("da", help=CMDS_HELP["da"], parents=[base])
     da_subs = p_da.add_subparsers(dest="subcmd", required=True)
 
@@ -289,7 +330,7 @@ def main():
     )
 
     da_rpmb = da_subs.add_parser("rpmb", parents=[base], help="RPMB Tools")
-    da_rpmb_cmds = da_rpmb.add_subparsers(dest="rpmb_subcmd", help="Commands: r w")
+    da_rpmb_cmds = da_rpmb.add_subparsers(dest="rpmb_subcmd", help="Commands: r w e a")
     da_rpmb_r = da_rpmb_cmds.add_parser("r", help="Read rpmb")
     da_rpmb_r.add_argument("filename", type=str, help="Filename to write data into", default="rpmb.bin", nargs="?")
     da_rpmb_r.add_argument("--sector", help="Start sector (offset/0x100 bytes)")
@@ -334,11 +375,22 @@ def main():
     subparsers.add_parser("script", help=CMDS_HELP["script"]).add_argument("script")
     subparsers.add_parser("multi", help=CMDS_HELP["multi"]).add_argument("commands")
 
-    args = parser.parse_args()
+    return parser
 
+
+def main(argv=None):
+    raw_argv = sys.argv[1:] if argv is None else list(argv)
+    filtered_argv = consume_usb_fd_arg(raw_argv)
+
+    parser = build_parser()
+    if not filtered_argv:
+        parser.print_help()
+        return 0
+
+    args = parser.parse_args(filtered_argv)
     if not args.cmd:
         parser.print_help()
-        sys.exit(0)
+        return 0
 
     logging.basicConfig(
         level=logging.DEBUG if args.debugmode else logging.INFO,
@@ -347,6 +399,7 @@ def main():
     if args.debugmode and not os.path.exists("logs"):
         os.makedirs("logs")
 
+    print(f"[*] Executing command via mtk_cli.py: {args.cmd}")
     mtk = Main(args)
     return mtk.run(parser)
 
