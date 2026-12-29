@@ -134,7 +134,7 @@ class HelpfulArgumentParser(argparse.ArgumentParser):
     def error(self, message):
         if "invalid choice:" in message:
             sys.stderr.write(
-                "[!] Invalid command. Use 'python3 mtk_cli.py --help' for available commands and usage.\n"
+                "[!] Invalid command. Use 'python3 mtk.py --help' for available commands and usage.\n"
             )
             sys.exit(2)
         super().error(message)
@@ -154,13 +154,23 @@ def consume_usb_fd_arg(argv):
     env_fd = os.environ.get("TERMUX_USB_FD", "").strip()
     if env_fd.isdigit():
         os.environ["TERMUX_USB_FD"] = env_fd
+    has_explicit_fd = False
     if len(argv) >= 2 and argv[0] == "--usb-fd" and argv[1].isdigit():
         os.environ["TERMUX_USB_FD"] = argv[1]
-        return argv[2:]
-    if argv and argv[0].isdigit() and os.path.exists(f"/proc/self/fd/{argv[0]}"):
+        argv = argv[2:]
+        has_explicit_fd = True
+    elif argv and argv[0].isdigit() and os.path.exists(f"/proc/self/fd/{argv[0]}"):
         if len(argv) == 1 or (len(argv) > 1 and (argv[1] in CMDS_HELP or argv[1].startswith("-"))):
             os.environ["TERMUX_USB_FD"] = argv[0]
-            return argv[1:]
+            argv = argv[1:]
+            has_explicit_fd = True
+
+    if not has_explicit_fd and not os.environ.get("TERMUX_USB_FD"):
+        preview = " ".join(argv) if argv else "<command>"
+        sys.stderr.write(
+            "[!] Notice: Please run 'python3 mtk.py ...' instead of invoking 'mtk_cli.py' directly "
+            f"(e.g. python3 mtk.py {preview}).\n"
+        )
     return argv
 
 
