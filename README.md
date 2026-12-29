@@ -49,30 +49,30 @@ pip install .
 
 # Dump Boot and VBMeta
 ```bash
-​python3 mtk_cli.py r boot,vbmeta boot.img,vbmeta.img
+​python3 mtk.py r boot,vbmeta boot.img,vbmeta.img
 ```
 # Unlock Bootloader
 ```bash
-​python3 mtk_cli.py e metadata,userdata,md_udc
+​python3 mtk.py e metadata,userdata,md_udc
 ```
 ```bash
-python3 mtk_cli.py daa seccfg unlock
+python3 mtk.py daa seccfg unlock
 ```
 # Lock Bootloader
 ```bash
-​python3 mtk_cli.py oem lock
+​python3 mtk.py oem lock
 ```
 # Flash Boot (for rooting)
 ```bash
-​python3 mtk_cli.py w boot patched_boot.img
+​python3 mtk.py w boot patched_boot.img
 ```
 # Read GPT Table
 ```
-​python3 mtk_cli.py printgpt
+​python3 mtk.py printgpt
 ```
 # Erase Userdata (Factory Reset)
 ```bash
-​python3 mtk_cli.py e userdata
+​python3 mtk.py e userdata
 ```
 # ​Flags that can be used in command and help to make work easy
 
