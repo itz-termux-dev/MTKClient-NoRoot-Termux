@@ -3,8 +3,10 @@
 # Licensed under GPLv3 License
 
 import argparse
+import json
 import logging
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -51,6 +53,8 @@ CMDS_HELP = {
     "devices": "List supported devices",
 }
 
+USB_ADDR_RE = re.compile(r"/dev/bus/usb/\d+/\d+")
+
 
 # ================== Argument Groups ==================
 
@@ -58,8 +62,13 @@ def add_connection_group(parser):
     g = parser.add_argument_group("Connection & Interface")
     g.add_argument("--vid", type=str)
     g.add_argument("--pid", type=str)
-    g.add_argument("--serialport", nargs="?", const="DETECT", default=None,
-                   help="Use serial port (can be DETECT)")
+    g.add_argument(
+        "--serialport",
+        nargs="?",
+        const="DETECT",
+        default=None,
+        help="Use serial port (can be DETECT)",
+    )
     g.add_argument("--noreconnect", action="store_true")
     g.add_argument("--stock", action="store_true", help="use stock da")
     g.add_argument("--uartloglevel", help="Set uart log level (0=Trace, 2=Normal)")
@@ -67,8 +76,12 @@ def add_connection_group(parser):
     g.add_argument("--loglevel", help="Set log level (0=Trace, 2=Normal)")
     g.add_argument("--write_preloader_to_file", action="store_true", help="Dump preloader to file")
     g.add_argument("--generatekeys", action="store_true", help="Derive HW keys")
-    g.add_argument("--iot", help="Use special mode for iot MT6261/2301", action="store_true",
-                   default=False)
+    g.add_argument(
+        "--iot",
+        help="Use special mode for iot MT6261/2301",
+        action="store_true",
+        default=False,
+    )
     g.add_argument("--socid", action="store_true", help="Read Soc ID")
 
 
@@ -109,13 +122,6 @@ def add_gpt_group(parser):
     g.add_argument("--skip", help="Skip partitions (comma separated names)")
 
 
-def add_termux_group(parser):
-    g = parser.add_argument_group("Termux No-Root USB")
-    g.add_argument("--termux-usb", action="store_true",
-                   help="Poll termux-usb and request permission before running")
-    g.add_argument("--usb-fd", type=int, default=None, help=argparse.SUPPRESS)
-
-
 # ================== Base Parser ==================
 
 def create_base_parser():
@@ -125,8 +131,17 @@ def create_base_parser():
     add_debug_group(parser)
     add_exploit_group(parser)
     add_gpt_group(parser)
-    add_termux_group(parser)
     return parser
+
+
+class WrapperArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        if "invalid choice:" in message:
+            sys.stderr.write(
+                "[!] Invalid command. Use 'python3 mtk_cli.py --help' for available commands and usage.\n"
+            )
+            sys.exit(2)
+        super().error(message)
 
 
 def add_common_flash_cmd(subparsers, name, title, parent_parser):
@@ -135,8 +150,8 @@ def add_common_flash_cmd(subparsers, name, title, parent_parser):
 
 def build_parser():
     base = create_base_parser()
-    parser = argparse.ArgumentParser(
-        description=INFO,
+    parser = WrapperArgumentParser(
+        description=f"{INFO}\nTermux USB Bridge Wrapper -> delegates execution to mtk_cli.py",
         parents=[base],
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -158,7 +173,7 @@ def build_parser():
 
     cmd_parsers["w"].add_argument("partitionname", help="Partitions (comma sep)")
     cmd_parsers["w"].add_argument("filename", help="Input files (comma sep)")
-    cmd_parsers["w"].add_argument("--gpt_file", help="Use a gpt file instead of reading gpt from flash")
+    cmd_parsers["w"].add_argument("--gpt_file", help="Use a gpt file instead of trying to read gpt from flash")
 
     for cmd in ["rl", "gpt", "wl"]:
         cmd_parsers[cmd].add_argument("directory", help="Directory path")
@@ -188,7 +203,7 @@ def build_parser():
     cmd_parsers["es"].add_argument("sectors", help="Sectors count")
     cmd_parsers["footer"].add_argument("filename", help="Filename to store footer")
 
-    cmd_fs = subparsers.add_parser("fs", help="Mount as FUSE filesystem", parents=[base])
+    cmd_fs = subparsers.add_parser("fs", help="Mount as FUSE filesystem")
     cmd_fs.add_argument("mountpoint")
     cmd_fs.add_argument("--rw", action="store_true")
 
@@ -198,17 +213,24 @@ def build_parser():
     )
     subparsers.add_parser("meta2", help="Enter meta mode (wdt)", parents=[base])
 
-    for cmd in ["dumpbrom", "dumpsram", "dumppreloader"]:
-        subparsers.add_parser(cmd, help=CMDS_HELP[cmd], parents=[base]).add_argument(
-            "--filename", help="Optional filename"
-        )
+    subparsers.add_parser("dumpbrom", help=CMDS_HELP["dumpbrom"], parents=[base]).add_argument(
+        "--filename", help="Optional filename"
+    )
+    subparsers.add_parser("dumpsram", help=CMDS_HELP["dumpsram"], parents=[base]).add_argument(
+        "--filename", help="Optional filename"
+    )
+    subparsers.add_parser("dumppreloader", help=CMDS_HELP["dumppreloader"], parents=[base]).add_argument(
+        "--filename", help="Optional filename"
+    )
 
     parser_payload = subparsers.add_parser("payload", help=CMDS_HELP["payload"], parents=[base])
     parser_payload.add_argument("--payload", type=str, help="Payload file (optional)")
     parser_payload.add_argument("--metamode", type=str, default=None, help=f"metamode to use [{metamodes}]")
 
-    for cmd in ["crash", "brute", "gettargetconfig", "logs"]:
-        subparsers.add_parser(cmd, help=CMDS_HELP[cmd], parents=[base])
+    subparsers.add_parser("crash", help=CMDS_HELP["crash"], parents=[base])
+    subparsers.add_parser("brute", help=CMDS_HELP["brute"], parents=[base])
+    subparsers.add_parser("gettargetconfig", help=CMDS_HELP["gettargetconfig"], parents=[base])
+    subparsers.add_parser("logs", help=CMDS_HELP["logs"], parents=[base])
 
     cmd_peek = subparsers.add_parser("peek", help=CMDS_HELP["peek"], parents=[base])
     cmd_peek.add_argument("address", help="Address to read from memory")
@@ -236,52 +258,84 @@ def build_parser():
     da_peek.add_argument("length", type=str, help="Length to read")
     da_peek.add_argument("--filename", type=str, help="Save to file (optional)")
 
-    for sub in ["efuse", "generatekeys", "keyserver", "patchmodem", "dumpbrom"]:
-        da_subs.add_parser(sub, parents=[base], help=sub)
-
+    da_subs.add_parser("efuse", parents=[base], help="Read efuses")
+    da_subs.add_parser("generatekeys", parents=[base], help="Generate keys")
+    da_subs.add_parser("keyserver", parents=[base], help="Enable key server")
     da_meta = da_subs.add_parser("meta", parents=[base], help="MetaMode Tools")
     da_meta.add_argument("metamode", type=str, help="metamode to use [off,usb,uart]")
-
     da_vbmeta = da_subs.add_parser("vbmeta", parents=[base], help="Patch vbmeta partition")
-    da_vbmeta.add_argument("vbmode", type=str, help="vbmeta mode (0..3)")
+    da_vbmeta.add_argument(
+        "vbmode",
+        type=str,
+        help="vbmeta mode (0=locked, 1=disable_verity, 2=disable_verification, 3=disable verity+verification)",
+    )
 
     da_nvitem = da_subs.add_parser("nvitem", parents=[base], help="nvitem decryption/encryption")
     da_nvitem.add_argument("filename", type=str, help="LD0B_001.bin")
-    da_nvitem.add_argument("--encrypt", action="store_true", default=False)
-    da_nvitem.add_argument("--seed", type=str, default="3132616263646566")
-    da_nvitem.add_argument("--aeskey", type=str, default="0102030405060708090A0B0C0D0E0F1011120B1415161718191A1B1C00000000")
+    da_nvitem.add_argument("--encrypt", action="store_true", default=False, help="Encrypt")
+    da_nvitem.add_argument("--seed", type=str, default="3132616263646566", help="seed")
+    da_nvitem.add_argument(
+        "--aeskey",
+        type=str,
+        default="0102030405060708090A0B0C0D0E0F1011120B1415161718191A1B1C00000000",
+        help="aeskey",
+    )
+
+    da_subs.add_parser("patchmodem", parents=[base], help="patch modem for imei")
 
     da_imei = da_subs.add_parser("imei", parents=[base], help="imei decryption/encryption")
-    da_imei.add_argument("imeis", type=str, nargs="?", default="")
-    da_imei.add_argument("--product", type=str, default="thunder")
-    da_imei.add_argument("--write", action="store_true", default=False)
-    da_imei.add_argument("--seed", type=str, default="3132616263646566")
-    da_imei.add_argument("--aeskey", type=str, default="0102030405060708090A0B0C0D0E0F1011120B1415161718191A1B1C00000000")
+    da_imei.add_argument("imeis", type=str, help="imeis, separated by ,", nargs="?", default="")
+    da_imei.add_argument("--product", type=str, default="thunder", help="productname")
+    da_imei.add_argument("--write", action="store_true", default=False, help="Write")
+    da_imei.add_argument("--seed", type=str, default="3132616263646566", help="seed")
+    da_imei.add_argument(
+        "--aeskey",
+        type=str,
+        default="0102030405060708090A0B0C0D0E0F1011120B1415161718191A1B1C00000000",
+        help="aeskey",
+    )
 
     da_rpmb = da_subs.add_parser("rpmb", parents=[base], help="RPMB Tools")
     da_rpmb_cmds = da_rpmb.add_subparsers(dest="rpmb_subcmd", help="Commands: r w e a")
-    for sub in ["r", "w"]:
-        p_rpmb = da_rpmb_cmds.add_parser(sub, help=f"{sub} rpmb")
-        p_rpmb.add_argument("filename", type=str, nargs="?", default="rpmb.bin")
-        p_rpmb.add_argument("--sector", help="Start sector (offset/0x100 bytes)")
-        p_rpmb.add_argument("--sectors", help="Sector count")
-    p_rpmb_e = da_rpmb_cmds.add_parser("e", help="Erase rpmb")
-    p_rpmb_e.add_argument("--sector", help="Start sector (offset/0x100 bytes)")
-    p_rpmb_e.add_argument("--sectors", help="Sector count")
-    da_rpmb_cmds.add_parser("a", help="Auth rpmbkey").add_argument("--rpmbkey", help="rpmb key (hexstring, 32 bytes)")
+    da_rpmb_r = da_rpmb_cmds.add_parser("r", help="Read rpmb")
+    da_rpmb_r.add_argument("filename", type=str, help="Filename to write data into", default="rpmb.bin", nargs="?")
+    da_rpmb_r.add_argument("--sector", help="Start sector (offset/0x100 bytes)")
+    da_rpmb_r.add_argument("--sectors", help="Sector count")
 
-    for sub in ["memdump", "memdram"]:
-        p_mem = da_subs.add_parser(sub, parents=[base], help=sub)
-        p_mem.add_argument("directory", type=str)
-        p_mem.add_argument("--startpartition", help="Boot to (lk, tee1)")
+    da_rpmb_w = da_rpmb_cmds.add_parser("w", help="Write rpmb")
+    da_rpmb_w.add_argument("filename", type=str, help="Filename to write from", default="rpmb.bin", nargs="?")
+    da_rpmb_w.add_argument("--sector", help="Start sector (offset/0x100 bytes)")
+    da_rpmb_w.add_argument("--sectors", help="Sector count")
+
+    da_rpmb_e = da_rpmb_cmds.add_parser("e", help="Erase rpmb")
+    da_rpmb_e.add_argument("--sector", help="Start sector (offset/0x100 bytes)")
+    da_rpmb_e.add_argument("--sectors", help="Sector count")
+
+    da_rpmb_a = da_rpmb_cmds.add_parser("a", help="Auth rpmbkey")
+    da_rpmb_a.add_argument("--rpmbkey", help="rpmb key (hexstring, 32 bytes)")
+
+    da_dump = da_subs.add_parser("memdump", parents=[base], help="Dump whole memory areas")
+    da_dump.add_argument("directory", type=str, help="Directory to dump ram dump files")
+    da_dump.add_argument("--startpartition", help="Option for plstage - Boot to (lk, tee1)")
+
+    da_dramdump = da_subs.add_parser("memdram", parents=[base], help="Dump dram memory")
+    da_dramdump.add_argument("directory", type=str, help="Directory to dump ram dump files")
+    da_dramdump.add_argument("--startpartition", help="Option for plstage - Boot to (lk, tee1)")
+
+    da_subs.add_parser("dumpbrom", parents=[base], help="Dump whole memory areas")
 
     da_poke = da_subs.add_parser("poke", parents=[base], help="Write memory")
-    da_poke.add_argument("address", type=str)
-    da_poke.add_argument("data", type=str)
+    da_poke.add_argument("address", type=str, help="Address to read from (hex value)")
+    da_poke.add_argument("data", type=str, help="Data to write")
 
     da_unlock = da_subs.add_parser("seccfg", parents=[base], help="Unlock device / Configure seccfg")
-    da_unlock.add_argument("flag", type=str)
-    da_unlock.add_argument("--critical", action="store_true", default=False)
+    da_unlock.add_argument("flag", type=str, help="Needed flag (unlock,lock)")
+    da_unlock.add_argument(
+        "--critical",
+        action="store_true",
+        default=False,
+        help="Retain legacy V4 behavior by updating the dm-verity state",
+    )
 
     subparsers.add_parser("devices", help=CMDS_HELP["devices"]).add_argument("--filter", help="Optional Filter string")
     subparsers.add_parser("script", help=CMDS_HELP["script"]).add_argument("script")
@@ -289,27 +343,83 @@ def build_parser():
     return parser
 
 
-def run_termux_usb_bridge(argv):
-    forwarded = [a for a in argv if a != "--termux-usb"]
-    quoted_args = " ".join(shlex.quote(a) for a in forwarded)
-    script_path = shlex.quote(os.path.abspath(__file__))
-    py = shlex.quote(sys.executable)
+def list_usb_addresses():
+    output = subprocess.check_output(["termux-usb", "-l"], text=True).strip()
+    found = []
+    try:
+        parsed = json.loads(output)
+        if isinstance(parsed, list):
+            for item in parsed:
+                if isinstance(item, str) and USB_ADDR_RE.fullmatch(item.strip()):
+                    found.append(item.strip())
+    except Exception:
+        pass
+    for match in USB_ADDR_RE.findall(output):
+        if match not in found:
+            found.append(match)
+    return found
 
+
+def build_termux_usb_callback(forwarded_args):
+    repo_dir = os.path.dirname(os.path.abspath(__file__))
+    cli_path = os.path.join(repo_dir, "mtk_cli.py")
+    py = sys.executable
+    quoted_args = " ".join(shlex.quote(a) for a in forwarded_args)
+    if quoted_args:
+        return (
+            f'sh -c \'fd="$1"; shift; cd {shlex.quote(repo_dir)} && '
+            f'TERMUX_USB_FD="$fd" {shlex.quote(py)} {shlex.quote(cli_path)} --usb-fd "$fd" {quoted_args}\' _'
+        )
+    return (
+        f'sh -c \'fd="$1"; cd {shlex.quote(repo_dir)} && '
+        f'TERMUX_USB_FD="$fd" {shlex.quote(py)} {shlex.quote(cli_path)} --usb-fd "$fd"\' _'
+    )
+
+
+def run_usb_bridge(forwarded_args):
     print("--- MTK Universal Termux Bridge ---")
+    print("[!] Notice: mtk.py is the wrapper; prefer running 'python3 mtk_cli.py ...' directly.")
     print("Waiting for device in BROM mode...")
+
+    callback_cmd = build_termux_usb_callback(forwarded_args)
+
     while True:
         try:
-            output = subprocess.check_output(["termux-usb", "-l"], text=True).strip()
-            for line in output.splitlines():
-                if "/dev/bus/usb/" in line:
-                    address = line.strip().strip('",[] ')
-                    if address:
-                        print(f"\n[!] Found: {address}")
-                        print("[*] REQUESTING PERMISSION... ACCEPT THE POPUP!")
-                        # Pass FD via env/arg without an `export` command that trips termux-callback.
-                        inner = f'TERMUX_USB_FD="$1" {py} {script_path} --usb-fd "$1" {quoted_args}'
-                        proc = subprocess.run(["termux-usb", "-r", "-e", inner, address])
-                        return proc.returncode
+            addresses = list_usb_addresses()
+            if addresses:
+                address = addresses[0]
+                print(f"\n[!] Found USB address: {address}")
+                print("[*] Permission required is sent — press the OK button as soon as possible!")
+
+                proc = subprocess.run(
+                    ["termux-usb", "-r", "-e", callback_cmd, address],
+                    capture_output=True,
+                    text=True,
+                )
+                if proc.stdout:
+                    sys.stdout.write(proc.stdout)
+                if proc.stderr:
+                    sys.stderr.write(proc.stderr)
+
+                combined_err = f"{proc.stdout or ''}\n{proc.stderr or ''}".lower()
+                still_present = address in list_usb_addresses()
+
+                if proc.returncode == 0:
+                    print("[+] Permission granted — the given command is being executed.")
+                    return 0
+
+                if (
+                    "no such device" in combined_err
+                    or "permission denied" in combined_err
+                    or not still_present
+                ):
+                    print(
+                        "[!] The OK tap was too slow (phone exited BROM or USB permission was denied). "
+                        "Reconnect the device in BROM mode and try the connection again."
+                    )
+                    return proc.returncode or 1
+
+                return proc.returncode
         except KeyboardInterrupt:
             return 0
         except Exception:
@@ -319,14 +429,12 @@ def run_termux_usb_bridge(argv):
 
 def main(argv=None):
     raw_argv = sys.argv[1:] if argv is None else list(argv)
-    if "--termux-usb" in raw_argv and "--usb-fd" not in raw_argv:
-        return run_termux_usb_bridge(raw_argv)
+    if not raw_argv or any(flag in raw_argv for flag in ("-h", "--help")):
+        build_parser().parse_args(raw_argv or ["-h"])
+        return 0
 
     parser = build_parser()
     args = parser.parse_args(raw_argv)
-
-    if args.usb_fd is not None:
-        os.environ["TERMUX_USB_FD"] = str(args.usb_fd)
 
     if not args.cmd:
         parser.print_help()
@@ -339,8 +447,11 @@ def main(argv=None):
     if args.debugmode and not os.path.exists("logs"):
         os.makedirs("logs")
 
-    mtk = Main(args)
-    return mtk.run(parser)
+    if os.environ.get("TERMUX_USB_FD"):
+        mtk = Main(args)
+        return mtk.run(parser)
+
+    return run_usb_bridge(raw_argv)
 
 
 if __name__ == "__main__":
