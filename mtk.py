@@ -141,6 +141,7 @@ def run_usb_bridge(forwarded_args):
 
                 if proc.returncode == 0:
                     print("[+] Permission granted — the given command is being executed.")
+                    print("[+] The given command finished successfully, and the target phone is safe to disconnect.")
                     return 0
 
                 if (
