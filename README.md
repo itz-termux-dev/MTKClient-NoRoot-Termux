@@ -10,7 +10,7 @@ Mtkclient-NoRoot-Termux
 
 # How to use
 
-1. First down the tool feom the steps below
+1. First download the tool feom the steps below
 
 2. ​Then run the command you want and press enter
 
