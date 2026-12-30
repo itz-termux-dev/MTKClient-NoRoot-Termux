@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 
 USB_ADDR_RE = re.compile(r"/dev/bus/usb/\d+/\d+")
@@ -31,20 +32,52 @@ def list_usb_addresses():
     return found
 
 
+def write_usb_runner_script(repo_dir, cli_path, py, forwarded_args):
+    quoted_args = " ".join(shlex.quote(a) for a in forwarded_args)
+    runner_dir = os.path.join(repo_dir, ".termux_usb_runner")
+    os.makedirs(runner_dir, exist_ok=True)
+    runner_path = os.path.join(runner_dir, "run_mtk_cli.sh")
+    lines = [
+        "#!/data/data/com.termux/files/usr/bin/sh",
+        'FD="$1"',
+        "export TERMUX_USB_FD=\"$FD\"",
+        f"cd {shlex.quote(repo_dir)} || exit 1",
+        (
+            f"exec {shlex.quote(py)} {shlex.quote(cli_path)} "
+            f"--usb-fd \"$FD\" {quoted_args}"
+            if quoted_args
+            else f"exec {shlex.quote(py)} {shlex.quote(cli_path)} --usb-fd \"$FD\""
+        ),
+    ]
+    script_content = "\n".join(lines) + "\n"
+    try:
+        with open(runner_path, "w", encoding="utf-8") as f:
+            f.write(script_content)
+        os.chmod(runner_path, 0o755)
+        return runner_path
+    except Exception:
+        fd_tmp, tmp_path = tempfile.mkstemp(prefix="mtk_usb_", suffix=".sh")
+        with os.fdopen(fd_tmp, "w", encoding="utf-8") as f:
+            f.write(script_content)
+        os.chmod(tmp_path, 0o755)
+        return tmp_path
+
+
 def build_termux_usb_callback(forwarded_args):
     repo_dir = os.path.dirname(os.path.abspath(__file__))
     cli_path = os.path.join(repo_dir, "mtk_cli.py")
     py = sys.executable
+    runner_path = write_usb_runner_script(repo_dir, cli_path, py, forwarded_args)
+    if runner_path and os.path.isfile(runner_path):
+        return runner_path
+
     quoted_args = " ".join(shlex.quote(a) for a in forwarded_args)
-    if quoted_args:
-        return (
-            f'sh -c \'fd="$1"; shift; cd {shlex.quote(repo_dir)} && '
-            f'TERMUX_USB_FD="$fd" {shlex.quote(py)} {shlex.quote(cli_path)} --usb-fd "$fd" {quoted_args}\' _'
-        )
-    return (
-        f'sh -c \'fd="$1"; cd {shlex.quote(repo_dir)} && '
-        f'TERMUX_USB_FD="$fd" {shlex.quote(py)} {shlex.quote(cli_path)} --usb-fd "$fd"\' _'
+    base = (
+        f"cd {shlex.quote(repo_dir)} && "
+        f"TERMUX_USB_FD=$1 {shlex.quote(py)} {shlex.quote(cli_path)} --usb-fd $1"
     )
+    cmd = f"{base} {quoted_args}" if quoted_args else base
+    return f"sh -c {shlex.quote(cmd)} _"
 
 
 def print_wrapper_help():
