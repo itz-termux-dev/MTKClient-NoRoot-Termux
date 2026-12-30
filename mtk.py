@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # Termux USB Bridge Wrapper for MTKClient-NoRoot-Termux
-# Auto-detects BROM USB address, requests permission via termux-usb -r -e,
-# and delegates execution to mtk_cli.py.
+# Pre-warms bytecode/runner before polling, detects BROM USB address,
+# requests permission via termux-usb -r -e, and immediately execs mtk_cli.py.
 
 import json
 import os
+import py_compile
 import re
 import shlex
 import subprocess
@@ -32,6 +33,16 @@ def list_usb_addresses():
     return found
 
 
+def prewarm_scripts(repo_dir, cli_path):
+    """Pre-compile bytecode for mtk.py and mtk_cli.py before BROM polling starts."""
+    for target in (os.path.abspath(__file__), cli_path):
+        try:
+            if os.path.isfile(target):
+                py_compile.compile(target, doraise=False)
+        except Exception:
+            pass
+
+
 def write_usb_runner_script(repo_dir, cli_path, py, forwarded_args):
     quoted_args = " ".join(shlex.quote(a) for a in forwarded_args)
     runner_dir = os.path.join(repo_dir, ".termux_usb_runner")
@@ -40,13 +51,17 @@ def write_usb_runner_script(repo_dir, cli_path, py, forwarded_args):
     lines = [
         "#!/data/data/com.termux/files/usr/bin/sh",
         'FD="$1"',
-        "export TERMUX_USB_FD=\"$FD\"",
+        'export TERMUX_USB_FD="$FD"',
         f"cd {shlex.quote(repo_dir)} || exit 1",
         (
-            f"exec {shlex.quote(py)} {shlex.quote(cli_path)} "
-            f"--usb-fd \"$FD\" {quoted_args}"
-            if quoted_args
-            else f"exec {shlex.quote(py)} {shlex.quote(cli_path)} --usb-fd \"$FD\""
+            f'exec {shlex.quote(py)} -B {shlex.quote(cli_path)} --usb-fd "$FD" {quoted_args}'
+            if not os.path.isdir(os.path.join(repo_dir, "__pycache__"))
+            and quoted_args
+            else (
+                f'exec {shlex.quote(py)} {shlex.quote(cli_path)} --usb-fd "$FD" {quoted_args}'
+                if quoted_args
+                else f'exec {shlex.quote(py)} {shlex.quote(cli_path)} --usb-fd "$FD"'
+            )
         ),
     ]
     script_content = "\n".join(lines) + "\n"
@@ -63,9 +78,7 @@ def write_usb_runner_script(repo_dir, cli_path, py, forwarded_args):
         return tmp_path
 
 
-def build_termux_usb_callback(forwarded_args):
-    repo_dir = os.path.dirname(os.path.abspath(__file__))
-    cli_path = os.path.join(repo_dir, "mtk_cli.py")
+def build_termux_usb_callback(repo_dir, cli_path, forwarded_args):
     py = sys.executable
     runner_path = write_usb_runner_script(repo_dir, cli_path, py, forwarded_args)
     if runner_path and os.path.isfile(runner_path):
@@ -85,8 +98,8 @@ def print_wrapper_help():
         "Usage: python3 mtk.py [options] <command> [args...]\n"
         "       python3 mtk.py --help\n\n"
         "Termux USB Bridge Wrapper for MTKClient-NoRoot-Termux.\n"
-        "Waits for a BROM USB device, requests permission via termux-usb -r -e,\n"
-        "and forwards commands to mtk_cli.py.\n\n"
+        "Pre-warms scripts, waits for a BROM USB device, requests permission via\n"
+        "termux-usb -r -e, and forwards commands immediately to mtk_cli.py.\n\n"
         "Examples:\n"
         "  python3 mtk.py printgpt --loader mtkclient/Loader/MTK_DA_V6.bin\n"
         "  python3 mtk.py e metadata,userdata,md_udc\n"
@@ -95,10 +108,15 @@ def print_wrapper_help():
 
 
 def run_usb_bridge(forwarded_args):
+    repo_dir = os.path.dirname(os.path.abspath(__file__))
+    cli_path = os.path.join(repo_dir, "mtk_cli.py")
+
+    # Prepare both scripts before the device enters BROM so no compile time is lost later.
+    prewarm_scripts(repo_dir, cli_path)
+    callback_cmd = build_termux_usb_callback(repo_dir, cli_path, forwarded_args)
+
     print("--- MTK Universal Termux Bridge ---")
     print("Waiting for device in BROM mode...")
-
-    callback_cmd = build_termux_usb_callback(forwarded_args)
 
     while True:
         try:
@@ -141,7 +159,7 @@ def run_usb_bridge(forwarded_args):
             return 0
         except Exception:
             pass
-        time.sleep(0.1)
+        time.sleep(0.05)
 
 
 def main(argv=None):
