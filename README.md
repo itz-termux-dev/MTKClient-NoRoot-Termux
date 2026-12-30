@@ -14,19 +14,21 @@ Mtkclient-NoRoot-Termux
 
 2. ​Then run the command you want and press enter
 
-3.​After the text "Waiting for device connection..." Appears, completely power off your target phone
+3.​After the text "Waiting for device in BROM mode..." Appears, completely power off your target phone
 
 4. Then hold booth volume buttons of your target phone, and by holdong then connect it to the host phone 
 
 5. If you are using a otg, the otg should be connected to the host phone, not the target phone, amd if its a type c to type c cable, any sode of the cable can be connect to the phones
 
-6. ​Then quickly press OK on the Termux API popup as soon as it appears, as you only have ~3 seconds befor the target phone times out and reboots.
+6. ​After you connect booth phones, a Termux API pop-up will appear in the host phone asking permission to allow access to the connected usb device, press "OK" on that popup as soon as it appears without any dealy, as you only have ~3 seconds befor the target phone times out and reboots, the 3 second countdown starts as soon as the two phones are connected.
 
 7. ​And if your timing is perfect, Then the scripts will handle the rest.
 
-8. The flashing will go on for atleast 2 to 5 minutes
+8. the flas timings depends on your host device and the command you gave to the script
 
-9. After it finishes, you can unplug and reboot the phone safely
+9.
+
+10. After it finishes, you can unplug and reboot the phone safely
 
 # Guid To Install The Tool 👇👇
 
