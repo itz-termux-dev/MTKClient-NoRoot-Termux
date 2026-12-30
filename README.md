@@ -24,11 +24,11 @@ Mtkclient-NoRoot-Termux
 
 7. ​And if your timing is perfect, Then the scripts will handle the rest.
 
-8. the flas timings depends on your host device and the command you gave to the script
+8. the opration timing depends on your host device and the command you gave to the script
 
-9.
+9. When the operation completes, the terminal displays "[+] The given command finished successfully, and the target phone is safe to disconnect."
 
-10. After it finishes, you can unplug and reboot the phone safely
+10. After it showes that message, you can unplug and reboot the phone safely
 
 # Guid To Install The Tool 👇👇
 
