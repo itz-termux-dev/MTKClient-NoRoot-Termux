@@ -17,8 +17,10 @@ class Mtk(metaclass=LogBase):
     def __init__(self, config, loglevel=logging.INFO, serialportname: str = None, preinit=True):
         self.config = config
         self.pathconfig = PathConfig()
+        base_logger = logging.getLogger(__name__)
+        base_logger.setLevel(loglevel)
         self.__logger, self.info, self.debug, self.warning, self.error = logsetup(
-            self, None, loglevel, config.gui
+            self, base_logger, loglevel, config.gui
         )
         self.eh = ErrorHandler()
         self.serialportname = serialportname or os.environ.get("TERMUX_USB_FD")
